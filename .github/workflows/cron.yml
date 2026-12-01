@@ -1,0 +1,19 @@
+name: Scheduled jobs
+on:
+  schedule:
+    - cron: "30 3 * * *"      # daily summary, 09:00 IST
+    - cron: "*/14 * * * *"    # keep-alive so the free host doesn't sleep
+  workflow_dispatch:
+jobs:
+  daily-summary:
+    if: github.event.schedule == '30 3 * * *' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -fsS -X POST "${{ secrets.APP_URL }}/jobs/daily-summary" \
+            -H "X-API-Key: ${{ secrets.APP_API_KEY }}" --max-time 90
+  keep-alive:
+    if: github.event.schedule == '*/14 * * * *'
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -fsS "${{ secrets.APP_URL }}/health" --max-time 90

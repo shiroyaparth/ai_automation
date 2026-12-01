@@ -1,0 +1,11 @@
+pipfastapi
+uvicorn[standard]
+groq
+slowapi
+pydantic
+python-dotenv
+sqlalchemy
+psycopg2-binary
+httpx
+apscheduler
+pytest
