@@ -1,4 +1,4 @@
-pipfastapi
+fastapi
 uvicorn[standard]
 groq
 slowapi
