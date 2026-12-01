@@ -54,3 +54,57 @@ def test_daily_summary(client):
         r = client.post("/jobs/daily-summary", headers=HEADERS)
     assert r.status_code == 200
     assert "total" in r.json()
+
+
+# ---------- email features ----------
+from app.rules import decide_level, is_vip, keyword_hit
+
+AI_BASE = {"category": "x", "importance": "medium", "needs_reply_now": False,
+           "summary": "s", "suggested_reply": ""}
+
+
+def test_rules_levels():
+    assert decide_level({**AI_BASE}, "a@b.com", "hi", "hello", [], ["urgent"]) == "normal"
+    assert decide_level({**AI_BASE, "importance": "high"}, "a@b.com", "hi", "x", [], []) == "important"
+    assert decide_level({**AI_BASE}, "boss@corp.com", "hi", "x", ["boss@corp.com"], []) == "important"
+    assert decide_level({**AI_BASE, "needs_reply_now": True}, "a@b.com", "hi", "x", [], []) == "urgent"
+    assert decide_level({**AI_BASE}, "a@b.com", "URGENT: call me", "x", [], ["urgent"]) == "urgent"
+    # keyword in a junk promo does not page you
+    assert decide_level({**AI_BASE, "importance": "low"}, "promo@shop.com", "Urgent sale!", "x", [], ["urgent"]) == "normal"
+
+
+def test_vip_and_keyword_helpers():
+    assert is_vip("Bank <alerts@hdfcbank.com>", ["@hdfcbank.com"])
+    assert keyword_hit("Interview schedule", "", ["interview"])
+
+
+EMAIL = {"message_id": "m-1", "sender": "Rahul <rahul@client.com>", "subject": "Need approval today",
+         "body": "Please confirm by 5 PM.", "link": "https://mail.google.com/mail/u/0/#inbox/abc"}
+
+
+def test_process_email_urgent_alert_dedupe_and_no_body_stored(client):
+    fake = {"category": "work", "importance": "high", "needs_reply_now": True,
+            "summary": "Client wants approval", "suggested_reply": "Will confirm by 4 PM."}
+    with patch("app.main.analyze_email", return_value=fake), patch("app.main.send_telegram") as tg:
+        r = client.post("/process-email", json=EMAIL, headers=HEADERS)
+        assert r.status_code == 200 and r.json()["level"] == "urgent"
+        text = tg.call_args[0][0]
+        assert "NEEDS REPLY NOW" in text and "Will confirm by 4 PM." in text and EMAIL["link"] in text
+        assert "Please confirm by 5 PM" not in text  # body never forwarded
+        r2 = client.post("/process-email", json=EMAIL, headers=HEADERS)
+        assert r2.json()["duplicate"] is True
+        assert tg.call_count == 1
+    listing = client.get("/emails?level=urgent", headers=HEADERS).json()
+    assert any(i["subject"] == "Need approval today" for i in listing)
+
+
+def test_process_email_rejects_bad_link_and_missing_key(client):
+    bad = {**EMAIL, "message_id": "m-2", "link": "https://evil.example.com/x"}
+    assert client.post("/process-email", json=bad, headers=HEADERS).status_code == 422
+    assert client.post("/process-email", json=EMAIL).status_code == 401
+
+
+def test_remind(client):
+    with patch("app.main.send_telegram", return_value=True) as tg:
+        r = client.post("/remind", json={"sender": "x", "subject": "y", "count": 1}, headers=HEADERS)
+    assert r.status_code == 200 and "REMINDER 1/3" in tg.call_args[0][0]

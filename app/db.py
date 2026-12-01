@@ -32,5 +32,19 @@ class Task(Base):
     summary: Mapped[str] = mapped_column(String(500))
 
 
+class EmailRecord(Base):
+    """Privacy: the email body is never stored, only metadata and the AI summary."""
+    __tablename__ = "emails"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[str] = mapped_column(String(200), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    sender: Mapped[str] = mapped_column(String(300))
+    subject: Mapped[str] = mapped_column(String(300))
+    category: Mapped[str] = mapped_column(String(50))
+    importance: Mapped[str] = mapped_column(String(10))
+    level: Mapped[str] = mapped_column(String(10), index=True)  # normal | important | urgent
+    summary: Mapped[str] = mapped_column(String(500))
+
+
 def init_db():
     Base.metadata.create_all(engine)
